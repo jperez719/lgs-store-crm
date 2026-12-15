@@ -23,6 +23,7 @@ rules:
     api_tests:
       - "com.jperez.apitests.CreditTransactionLifecycleApiTest"
       - "com.jperez.apitests.IdempotencyApiTest"
+      - "com.jperez.apitests.OpenApiContractApiTest"
 
   - path_prefix: "src/main/java/com/jperez/lgsstorecrm/tenant/"
     tests:
