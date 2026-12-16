@@ -527,3 +527,19 @@ context — application properties, Dockerfile, source code — verify the
 running container's actual behavior directly (logs, `docker exec`)
 rather than assuming a plain `docker compose up` picked up the change.
 `--build` is not automatic.
+
+### A catch-all exception handler silently turned client errors into 500s
+`GlobalExceptionHandler` had an `@ExceptionHandler(Exception.class)` fallback.
+Because advice handlers run before Spring's default error resolution, it also
+caught Spring MVC's own exceptions, so a bad enum, a non-UUID path variable,
+an unsupported method, a wrong content type and an unknown path all returned
+500 instead of 400/405/415/404. No test covered malformed input, and the
+fallback didn't log, so nothing showed it. The API agent test orchestrator
+found it by probing endpoints with invalid values from the OpenAPI spec.
+
+Fix: extend `ResponseEntityExceptionHandler` and override
+`handleExceptionInternal` once to keep our error body shape (ADR 0013).
+
+Lesson: a catch-all handler needs a logger and tests for malformed input.
+Fix the whole class of bug at the shared conversion point rather than
+adding one handler per exception as each one is discovered.

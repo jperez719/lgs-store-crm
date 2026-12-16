@@ -76,4 +76,37 @@ class IdempotencyApiTest extends BaseApiTest {
         postCredit(tenantId, customerId, employeeId, "50.00", null)
                 .statusCode(201).body("storeCredit", equalTo(100.0f));
     }
+
+    @Test
+    void keyLongerThan100Chars_returns400AndAppliesNothing() {
+        String tenantId = createTenant("Invalid Key Store");
+        String customerId = createCustomer(tenantId, "Jane", "Doe");
+        String employeeId = createEmployee(tenantId, "John", "Smith");
+
+        String body = String.format("""
+            {
+                "employeeId": "%s",
+                "type": "CREDIT",
+                "amount": 50.00,
+                "reason": "Too long key"
+            }
+            """, employeeId);
+
+        given()
+                .contentType("application/json")
+                .header("Idempotency-Key", "a".repeat(101))
+                .body(body)
+                .when()
+                .post("/api/tenants/{tenantId}/customers/{customerId}/transactions", tenantId, customerId)
+                .then()
+                .statusCode(400)
+                .body("error", equalTo("Invalid Idempotency Key"));
+
+        given()
+                .when()
+                .get("/api/tenants/{tenantId}/customers/{customerId}", tenantId, customerId)
+                .then()
+                .statusCode(200)
+                .body("storeCredit", equalTo(0.0f));
+    }
 }
