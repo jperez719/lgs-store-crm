@@ -233,4 +233,59 @@ class CustomerCreditServiceTest {
         verify(creditTransactionRepository, never()).save(any());
         verifyNoInteractions(eventPublisher);
     }
+
+    @Test
+    void replay_storedReasonNull_requestReasonBlank_isTreatedAsSameRequest() {
+        CreditTransaction existing = existingTransactionWithReason(null);
+        when(customerRepository.findByIdAndTenantIdForUpdate(customerId, tenantId)).thenReturn(Optional.of(customer));
+        when(creditTransactionRepository.findByTenantIdAndIdempotencyKey(tenantId, "key-1")).thenReturn(Optional.of(existing));
+
+        Customer result = customerCreditService.applyTransaction(
+                tenantId, customerId, employeeId, TransactionType.CREDIT, new BigDecimal("15.00"), "   ", "key-1"
+        );
+
+        assertThat(result.getStoreCredit()).isEqualByComparingTo("50.00");   // unchanged
+        verify(creditTransactionRepository, never()).save(any());
+        verifyNoInteractions(employeeRepository, eventPublisher);
+    }
+
+    @Test
+    void replay_storedReasonBlank_requestReasonNull_isTreatedAsSameRequest() {
+        // Rows saved before normalisation may hold "" — they must still match.
+        CreditTransaction existing = existingTransactionWithReason("");
+        when(customerRepository.findByIdAndTenantIdForUpdate(customerId, tenantId)).thenReturn(Optional.of(customer));
+        when(creditTransactionRepository.findByTenantIdAndIdempotencyKey(tenantId, "key-1")).thenReturn(Optional.of(existing));
+
+        Customer result = customerCreditService.applyTransaction(
+                tenantId, customerId, employeeId, TransactionType.CREDIT, new BigDecimal("15.00"), null, "key-1"
+        );
+
+        assertThat(result.getStoreCredit()).isEqualByComparingTo("50.00");
+        verify(creditTransactionRepository, never()).save(any());
+        verifyNoInteractions(employeeRepository, eventPublisher);
+    }
+
+    @Test
+    void applyTransaction_reasonIsStrippedBeforeSaving() {
+        when(customerRepository.findByIdAndTenantIdForUpdate(customerId, tenantId)).thenReturn(Optional.of(customer));
+        when(employeeRepository.findByIdAndTenantId(employeeId, tenantId)).thenReturn(Optional.of(employee));
+
+        customerCreditService.applyTransaction(
+                tenantId, customerId, employeeId, TransactionType.CREDIT, new BigDecimal("15.00"), "  Refund  "
+        );
+
+        ArgumentCaptor<CreditTransaction> captor = ArgumentCaptor.forClass(CreditTransaction.class);
+        verify(creditTransactionRepository).save(captor.capture());
+        assertThat(captor.getValue().getReason()).isEqualTo("Refund");
+    }
+
+    private CreditTransaction existingTransactionWithReason(String reason) {
+        Customer existingCustomer = mock(Customer.class);
+        when(existingCustomer.getId()).thenReturn(customerId);
+        Employee existingEmployee = mock(Employee.class);
+        when(existingEmployee.getId()).thenReturn(employeeId);
+        return new CreditTransaction(
+                null, existingCustomer, existingEmployee, TransactionType.CREDIT,
+                new BigDecimal("15.00"), reason, new BigDecimal("65.00"), "key-1");
+    }
 }

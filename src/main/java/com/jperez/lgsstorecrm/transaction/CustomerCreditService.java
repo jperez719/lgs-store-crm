@@ -1,6 +1,5 @@
 package com.jperez.lgsstorecrm.transaction;
 
-import com.jperez.lgsstorecrm.common.config.RabbitMQConfig;
 import com.jperez.lgsstorecrm.common.exception.CustomerNotFoundException;
 import com.jperez.lgsstorecrm.common.exception.EmployeeNotFoundException;
 import com.jperez.lgsstorecrm.common.exception.IdempotencyKeyReuseException;
@@ -49,6 +48,8 @@ public class CustomerCreditService {
     public Customer applyTransaction(UUID tenantId, UUID customerId, UUID employeeId,
                                      TransactionType type, BigDecimal amount, String reason,
                                      String idempotencyKey) {
+
+        reason = normalizeReason(reason);
 
         Customer customer = customerRepository.findByIdAndTenantIdForUpdate(customerId, tenantId)
                 .orElseThrow(() -> new CustomerNotFoundException(customerId));
@@ -103,15 +104,20 @@ public class CustomerCreditService {
 
     private void assertSameRequest(CreditTransaction existing, UUID customerId, UUID employeeId,
                                    TransactionType type, BigDecimal amount, String reason) {
+        boolean sameReason = Objects.equals(normalizeReason(existing.getReason()), reason);
         boolean sameEmployee = existing.getEmployee() != null
                 && existing.getEmployee().getId().equals(employeeId);
         boolean same = existing.getCustomer().getId().equals(customerId)
                 && sameEmployee
                 && existing.getType() == type
                 && existing.getAmount().compareTo(amount) == 0
-                && Objects.equals(existing.getReason(), reason);
+                && sameReason;
         if (!same) {
             throw new IdempotencyKeyReuseException(existing.getIdempotencyKey());
         }
+    }
+
+    private static String normalizeReason(String reason) {
+        return (reason == null || reason.isBlank()) ? null : reason.strip();
     }
 }
